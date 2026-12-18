@@ -228,6 +228,18 @@ ZongJi.prototype.get = function(name) {
 	return result
 }
 
+// Snapshot of stream health for monitoring.
+// - `cachedPosition` is a copy of the last received binlog position
+// - `lastEventAt` is when this process received the last event (Date.now(), local clock),
+//   NOT when MySQL wrote it, so it is not replication lag. Compare it only with Date.now()
+//   in the same process. null until the first event arrives
+ZongJi.prototype.getStreamState = function() {
+	return {
+		cachedPosition: { ...this._cachedPosition },
+		lastEventAt: this._lastEventAt === undefined ? null : this._lastEventAt,
+	}
+}
+
 // @options contains a list options
 // - `serverId` unique identifier
 // - `filename`, `position` the position of binlog to beigin with
@@ -239,6 +251,7 @@ ZongJi.prototype.start = function(options = {}) {
 	this._filters(options)
 	this._cachedPosition = {}
 	this._queriedPosition = {}
+	this._lastEventAt = null
 
 	const testChecksum = (resolve, reject) => {
 		this._isChecksumEnabled((err, checksumEnabled) => {
@@ -289,6 +302,9 @@ ZongJi.prototype.start = function(options = {}) {
 		if (error) {
 			return this.emit('error', error)
 		}
+
+		// Local receive time, so skipped and filtered events count as activity too
+		this._lastEventAt = Date.now()
 
 		// Do not emit events that are undefined or have been filtered out
 		if (event === undefined) {

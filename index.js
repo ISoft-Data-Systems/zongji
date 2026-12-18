@@ -233,10 +233,14 @@ ZongJi.prototype.get = function(name) {
 // - `lastEventAt` is when this process received the last event (Date.now(), local clock),
 //   NOT when MySQL wrote it, so it is not replication lag. Compare it only with Date.now()
 //   in the same process. null until the first event arrives
+// - `tableLookup` is `{ schemaName, tableName, startedAt }` while the stream is paused waiting
+//   for a table info query on the control connection, otherwise null. A lookup running for
+//   minutes means that query is hung. If the query errors it stays set, the stream is stuck
 ZongJi.prototype.getStreamState = function() {
 	return {
 		cachedPosition: { ...this._cachedPosition },
 		lastEventAt: this._lastEventAt === undefined ? null : this._lastEventAt,
+		tableLookup: this._tableLookup ? { ...this._tableLookup } : null,
 	}
 }
 
@@ -252,6 +256,7 @@ ZongJi.prototype.start = function(options = {}) {
 	this._cachedPosition = {}
 	this._queriedPosition = {}
 	this._lastEventAt = null
+	this._tableLookup = null
 
 	const testChecksum = (resolve, reject) => {
 		this._isChecksumEnabled((err, checksumEnabled) => {
@@ -337,10 +342,18 @@ ZongJi.prototype.start = function(options = {}) {
 				}
 				const tableMap = this.tableMap[event.tableId]
 				if (!tableMap) {
+					// The stream is paused until the lookup returns; record it so a hung
+					// control connection query is visible in getStreamState()
+					this._tableLookup = {
+						schemaName: event.schemaName,
+						tableName: event.tableName,
+						startedAt: Date.now(),
+					}
 					this.connection.pause()
 					// add options to event, should updated with rotate event so it's always valid
 					event.instanceOptions = this.options
 					this._fetchTableInfo(event, () => {
+						this._tableLookup = null
 						const returnedTableMap = this.tableMap[event.tableId]
 						if (!returnedTableMap || !returnedTableMap.columnSchemas) {
 							// Skip if no column info is returned

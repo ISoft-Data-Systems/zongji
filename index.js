@@ -285,13 +285,21 @@ ZongJi.prototype.start = function(options = {}) {
 		})
 	}
 
-	const binlogHandler = (error, event) => {
+	const binlogHandler = (error, event, skippedNextPosition) => {
 		if (error) {
 			return this.emit('error', error)
 		}
 
 		// Do not emit events that are undefined or have been filtered out
 		if (event === undefined) {
+			// Event skipped by includeEvents/excludeEvents, store its position anyway.
+			// Artificial events (e.g. Format sent on connect) have nextPosition 0, ignore them
+			if (skippedNextPosition) {
+				this._cachedPosition = {
+					position: skippedNextPosition,
+					filename: this.options.filename,
+				}
+			}
 			return
 		}
 		if (event._filtered === true) {
@@ -360,10 +368,12 @@ ZongJi.prototype.start = function(options = {}) {
 
 				break
 			default:
-				// Store event position in mem
-				this._cachedPosition = {
-					position: event.nextPosition,
-					filename: this.options.filename,
+				// Store event position in mem, except for artificial events (nextPosition 0)
+				if (event.nextPosition) {
+					this._cachedPosition = {
+						position: event.nextPosition,
+						filename: this.options.filename,
+					}
 				}
 		}
 	

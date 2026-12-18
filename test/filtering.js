@@ -116,6 +116,69 @@ it('Exclude all the schema', { timeout: 15000 }, async () => {
   }
 });
 
+// Same event filter mysql-events uses
+const ROW_EVENTS_ONLY = ['rotate', 'tablemap', 'writerows', 'updaterows', 'deleterows'];
+
+const serverEndPosition = async () => {
+  const results = await execute(['SHOW BINARY LOGS']);
+  const logs = results[results.length - 1];
+  return Number(logs[logs.length - 1].File_size);
+};
+
+it('Skipped events still advance the cached position', { timeout: 15000 }, async () => {
+  // An INSERT ends with an Xid (COMMIT) event, which includeEvents skips here
+  const testTable = 'skipped_position_test';
+  await execute([
+    `DROP TABLE IF EXISTS ${testTable}`,
+    `CREATE TABLE ${testTable} (col INT UNSIGNED)`,
+  ]);
+
+  const zongji = new ZongJi(settings.connection);
+
+  try {
+    await new Promise((resolve, reject) => {
+      zongji.on('error', reject);
+      zongji.on('ready', () => {
+        execute([`INSERT INTO ${testTable} (col) VALUES (10)`])
+          .then(() => delay(1000))
+          .then(serverEndPosition)
+          .then(serverPosition => {
+            assert.equal(zongji.get('position'), serverPosition);
+            resolve();
+          })
+          .catch(reject);
+      });
+      zongji.start({ startAtEnd: true, includeEvents: ROW_EVENTS_ONLY });
+    });
+  } finally {
+    zongji.stop();
+  }
+});
+
+for (const [label, includeEvents] of [['all events', undefined], ['row events only', ROW_EVENTS_ONLY]]) {
+  it(`Artificial events on connect do not reset the cached position (${label})`, { timeout: 15000 }, async () => {
+    // On connect MySQL sends artificial Rotate/Format events with nextPosition 0
+    const zongji = new ZongJi(settings.connection);
+
+    try {
+      await new Promise((resolve, reject) => {
+        zongji.on('error', reject);
+        zongji.on('ready', () => {
+          const startPosition = zongji.get('position');
+          delay(1000).then(() => {
+            assert.ok(startPosition > 0);
+            assert.equal(zongji.get('position'), startPosition);
+            resolve();
+          }).catch(reject);
+        });
+        zongji.start({ startAtEnd: true, includeEvents });
+      });
+    } finally {
+      zongji.stop();
+    }
+  });
+}
+
 it('Change filter when ZongJi is running', { timeout: 15000 }, async () => {
   // Set includeSchema to skip table after the tableMap has already been
   // cached once, recieve no row events afterwards

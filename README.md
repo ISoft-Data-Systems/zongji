@@ -82,6 +82,14 @@ Each instance includes the following methods:
 | `start`     | `options`              | Start receiving replication events, see options listed below                                 |
 | `stop`      | _None_                 | Disconnect from MySQL server, stop receiving events                                          |
 | `on`        | `eventName`, `handler` | Add a listener to the `binlog` or `error` event. Each handler function accepts one argument. |
+| `getStreamState` | _None_            | Return a snapshot of stream health, see below                                                |
+
+`getStreamState()` returns a new object on every call:
+
+| Field            | Type             | Description                                                                                                                                                                                                                                  |
+| ---------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cachedPosition` | `object`         | Copy of the last received binlog position, `{ filename, position }`. Advances for every event, including those skipped by `includeEvents`/`excludeEvents` or the schema filters.                                                           |
+| `lastEventAt`    | `number \| null` | `Date.now()` when this process last received an event, including skipped and filtered ones. Uses the local clock, not the MySQL server's, so it is **not** replication lag. Compare it only with `Date.now()` in the same process. `null` until the first event. |
 
 Some events can be emitted in different phases:
 

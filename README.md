@@ -90,6 +90,7 @@ Each instance includes the following methods:
 | ---------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `cachedPosition` | `object`         | Copy of the last received binlog position, `{ filename, position }`. Advances for every event, including those skipped by `includeEvents`/`excludeEvents` or the schema filters.                                                           |
 | `lastEventAt`    | `number \| null` | `Date.now()` when this process last received an event, including skipped and filtered ones. Uses the local clock, not the MySQL server's, so it is **not** replication lag. Compare it only with `Date.now()` in the same process. `null` until the first event. |
+| `tableLookup`    | `object \| null` | `{ schemaName, tableName, startedAt }` while the stream is paused waiting for a table info query on the control connection, otherwise `null`. A lookup running for minutes means that query is hung and no events are being received. If the query fails, it stays set. |
 
 Some events can be emitted in different phases:
 

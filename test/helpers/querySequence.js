@@ -14,7 +14,7 @@ module.exports = function(connection, debug, queries, callback) {
     return function() {
       debug && console.log('Query Sequence', index, queryStr);
       connection.query(queryStr, function(err, rows) {
-        if (err) callback(err);
+        if (err) return callback(err);
         results.push(rows);
         if (index < sequence.length - 1) {
           sequence[index + 1]();

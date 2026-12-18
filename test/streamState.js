@@ -67,6 +67,53 @@ it('getStreamState reports activity the consumer filters out', { timeout: 15000 
   }
 });
 
+it('getStreamState reports a table lookup while the stream waits on it', { timeout: 15000 }, async () => {
+  // Never written to before, so the first row needs a table info lookup
+  const testTable = 'stream_state_lookup';
+  await execute([`CREATE TABLE ${testTable} (col INT UNSIGNED)`]);
+
+  const zongji = new ZongJi(settings.connection);
+  const eventLog = [];
+
+  try {
+    await new Promise((resolve, reject) => {
+      zongji.on('error', reject);
+      zongji.on('binlog', event => eventLog.push(event.getEventName()));
+      zongji.on('ready', () => {
+        delay(500).then(async () => {
+          assert.equal(zongji.getStreamState().tableLookup, null);
+
+          // Simulate a hung control connection: the query is sent but its answer is never read
+          zongji.ctrlConnection._socket.pause();
+          const beforeInsert = Date.now();
+          await execute([`INSERT INTO ${testTable} (col) VALUES (10)`]);
+          await delay(1000);
+
+          const { tableLookup } = zongji.getStreamState();
+          assert.equal(tableLookup.schemaName, settings.connection.database);
+          assert.equal(tableLookup.tableName, testTable);
+          assert.ok(tableLookup.startedAt >= beforeInsert);
+          assert.ok(!eventLog.includes('writerows'));
+
+          zongji.ctrlConnection._socket.resume();
+          await delay(1000);
+
+          assert.equal(zongji.getStreamState().tableLookup, null);
+          assert.ok(eventLog.includes('writerows'));
+          resolve();
+        }).catch(reject);
+      });
+
+      zongji.start({
+        startAtEnd: true,
+        includeEvents: ['rotate', 'tablemap', 'writerows', 'updaterows', 'deleterows'],
+      });
+    });
+  } finally {
+    zongji.stop();
+  }
+});
+
 it('getStreamState lastEventAt is null before any event', { timeout: 15000 }, async () => {
   const zongji = new ZongJi(settings.connection);
 
